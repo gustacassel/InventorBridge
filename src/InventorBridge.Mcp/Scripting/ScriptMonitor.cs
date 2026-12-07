@@ -14,7 +14,9 @@ namespace InventorBridge.Mcp.Scripting;
 public sealed class ScriptMonitor
 {
     private readonly object gate = new();
+    private readonly SemaphoreSlim turn = new(1, 1);
     private Task<CallToolResult>? task;
+    private bool detached;
     private string description = "";
     private DateTime startedUtc;
     private IntPtr inventorWindow;
@@ -43,6 +45,22 @@ public sealed class ScriptMonitor
         }
     }
 
+    /// <summary>
+    /// Waits until no other call is using Inventor, up to the timeout: calls the agent sends together wait their
+    /// turn instead of answering "busy". True when the turn was taken; the caller then releases it, or hands it to
+    /// <see cref="Track"/>, which releases it when the tracked work ends.
+    /// </summary>
+    public Task<bool> WaitTurnAsync(TimeSpan timeout)
+    {
+        return turn.WaitAsync(timeout);
+    }
+
+    public void ReleaseTurn()
+    {
+        turn.Release();
+    }
+
+    /// <summary>Tracks work started after <see cref="WaitTurnAsync"/>; the turn is released when the work ends.</summary>
     public void Track(Task<CallToolResult> scriptTask, string scriptDescription)
     {
         lock (gate)
@@ -50,6 +68,30 @@ public sealed class ScriptMonitor
             task = scriptTask;
             description = scriptDescription;
             startedUtc = DateTime.UtcNow;
+            detached = false;
+        }
+
+        scriptTask.ContinueWith(_ => turn.Release(), TaskScheduler.Default);
+    }
+
+    /// <summary>Marks the tracked work as returned "still running": its result now waits for script_result or the next call.</summary>
+    public void Detach(Task<CallToolResult> runningTask)
+    {
+        lock (gate)
+        {
+            if (ReferenceEquals(task, runningTask))
+            {
+                detached = true;
+            }
+        }
+    }
+
+    /// <summary>A finished result that its own call no longer waits for, or null.</summary>
+    public Task<CallToolResult>? Unreported()
+    {
+        lock (gate)
+        {
+            return task is { IsCompleted: true } && detached ? task : null;
         }
     }
 

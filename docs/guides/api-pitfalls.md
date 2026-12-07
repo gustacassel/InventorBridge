@@ -21,6 +21,9 @@
 - Enum values start with `k`: `DocumentTypeEnum.kPartDocumentObject`, `PartFeatureOperationEnum.kJoinOperation`.
 - C# does not convert between these interfaces by itself: pass a `PartDocument` or an `AssemblyDocument` where a `Document` is expected with a cast, `(Document)assembly`.
 - `occurrence.Definition.Document` fails with `E_FAIL` on an occurrence that has no document: a virtual component (`Definition is VirtualComponentDefinition`) or a suppressed one (`occurrence.Suppressed`). Test those first when a loop reads every occurrence's document or iProperties.
+- `Parameter.Value` is a `double` only for numeric parameters: a text parameter gives a `string` and a true/false one a `bool`. Test `parameter.Value is double` before converting.
+- A feature's profile cannot be swapped: setting `CutDefinition.Profile` (and the like) fails with `E_NOTIMPL`. Delete the feature and create it again with the new profile.
+- A constraint placed on one hole of a pattern points to that hole by its index. When the pattern gets fewer instances, the constraint moves to another hole or loses its reference: after changing a pattern's count, check the constraints on it and place them again on the hole found by position.
 - A weldment's welds are `WeldmentComponentDefinition.Welds`, which holds `WeldBeads` and `CosmeticWelds` and is indexed by `Item`; it has no `FilletWelds`.
 - `AllLeafOccurrences`, `AllReferencedOccurrences[document]`, `OccurrencePath` and `SubOccurrences` return a `ComponentOccurrencesEnumerator`, not `ComponentOccurrences`: a method that takes one does not take the other. Iterate with `foreach (ComponentOccurrence occurrence in ...)`.
 - Members that look obvious and do not exist: `File.ReadOnly` (read `System.IO.FileInfo(document.FullFileName).IsReadOnly`), `DrawingCurve.Radius` (a circle's size comes from its `ModelGeometry`, or from `StartPoint` and `CenterPoint`). Look a member up with `api_lookup` before using it.
@@ -41,6 +44,15 @@ return $"{normals[0]}, {normals[1]}, {normals[2]}";
 ```
 
 - `out` parameters are real outputs: `occurrence.GetDegreesOfFreedom(out int translations, out _, out int rotations, out _, out _)`.
+
+`SurfaceBody.IsPointInside` takes the point as an array of three coordinates, by reference, not a `Point`; in C# call its getter:
+
+```csharp
+var body = ((PartDocument)ActiveDocument).ComponentDefinition.SurfaceBodies[1];
+double[] point = [Mm(10), Mm(5), Mm(2)];
+ContainmentEnum where = body.get_IsPointInside(ref point, false);
+return where.ToString();
+```
 
 ## Assemblies: proxies
 

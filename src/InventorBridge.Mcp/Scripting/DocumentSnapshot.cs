@@ -127,9 +127,9 @@ public sealed class DocumentSnapshot
                 changes.Add($"opened a window for {state.DisplayName}, which was already loaded");
             }
 
-            if (state.WasSavedSince(old))
+            if (state.DescribeSave(old) is string save)
             {
-                changes.Add($"saved {state.DisplayName} to {state.FullFileName}");
+                changes.Add(save);
             }
 
             var contentChanges = state.DescribeAdditions(old);
@@ -202,6 +202,8 @@ public sealed class DocumentSnapshot
 
         public bool HasWindow { get; private init; }
 
+        private bool Dirty { get; init; }
+
         private DateTime? LastWriteUtc { get; init; }
 
         private int Features { get; init; }
@@ -223,6 +225,7 @@ public sealed class DocumentSnapshot
                 FullFileName = fullFileName,
                 TypeName = StatusReader.DocumentTypeName(document.DocumentType),
                 HasWindow = hasWindow,
+                Dirty = CountOrZero(() => document.Dirty ? 1 : 0) == 1,
                 LastWriteUtc = ReadLastWriteUtc(fullFileName),
                 Features = CountOrZero(() => (document as PartDocument)?.ComponentDefinition.Features.Count ?? 0),
                 Sketches = CountOrZero(() => (document as PartDocument)?.ComponentDefinition.Sketches.Count ?? 0),
@@ -233,7 +236,7 @@ public sealed class DocumentSnapshot
 
         /// <summary>A state made without Inventor, for tests. Contents are not described.</summary>
         public static DocumentState ForTest(string key, string displayName, string fullFileName, bool hasWindow,
-            DateTime? lastWriteUtc = null)
+            DateTime? lastWriteUtc = null, bool dirty = false)
         {
             return new DocumentState
             {
@@ -242,6 +245,7 @@ public sealed class DocumentSnapshot
                 FullFileName = fullFileName,
                 TypeName = "part",
                 HasWindow = hasWindow,
+                Dirty = dirty,
                 LastWriteUtc = lastWriteUtc,
             };
         }
@@ -267,10 +271,31 @@ public sealed class DocumentSnapshot
                 : $"opened {DisplayName} ({TypeName}, {FullFileName}{window})";
         }
 
-        public bool WasSavedSince(DocumentState old)
+        /// <summary>
+        /// "saved ...", "saved ... as ..." or that the file changed on disk, or null when its file did not change.
+        /// In a vault workspace, opening a document can make an add-in or the vault client rewrite its file without a
+        /// save: only a document that had unsaved changes and has none now is reported as saved.
+        /// </summary>
+        public string? DescribeSave(DocumentState old)
         {
-            return FullFileName.Length > 0
-                && (FullFileName != old.FullFileName || (LastWriteUtc is not null && LastWriteUtc != old.LastWriteUtc));
+            if (FullFileName.Length == 0)
+            {
+                return null;
+            }
+
+            if (FullFileName != old.FullFileName)
+            {
+                return $"saved {DisplayName} as {FullFileName}";
+            }
+
+            if (LastWriteUtc is null || LastWriteUtc == old.LastWriteUtc)
+            {
+                return null;
+            }
+
+            return old.Dirty && !Dirty
+                ? $"saved {DisplayName} to {FullFileName}"
+                : $"the file of {DisplayName} changed on disk while the script ran: a save without changes, or an add-in or the vault rewriting it ({FullFileName})";
         }
 
         /// <summary>"features +2 (Extrusion1, Fillet1); sketches +1 (Sketch2)", or "" if nothing was added.</summary>

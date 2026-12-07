@@ -91,13 +91,32 @@ public sealed class DocumentSnapshotTests
         Assert.Equal([@"opened Rail.iam (part, C:\Work\Rail.iam)", "loaded 3 referenced document(s) without a window"], changes);
     }
 
+    [Fact]
+    public void OnlyADocumentThatLostItsChangesIsReportedAsSaved()
+    {
+        var before = Snapshot(Before, 3,
+            Doc("edited", "Plate.ipt", window: true, dirty: true),
+            Doc("rewritten", "Rail.iam", window: true),
+            Doc("renamed", "Copy.ipt", window: true));
+        var after = Snapshot(After, 3,
+            Doc("edited", "Plate.ipt", window: true, lastWriteUtc: After),
+            Doc("rewritten", "Rail.iam", window: true, lastWriteUtc: After),
+            Doc("renamed", "Copy.ipt", window: true, file: @"C:\Work\Bracket.ipt"));
+
+        var changes = DocumentSnapshot.Compare(before, after, _ => true);
+
+        Assert.Contains(@"saved Plate.ipt to C:\Work\Plate.ipt", changes);
+        Assert.Contains(changes, change => change.StartsWith("the file of Rail.iam changed on disk while the script ran"));
+        Assert.Contains(@"saved Copy.ipt as C:\Work\Bracket.ipt", changes);
+    }
+
     private static DocumentSnapshot Snapshot(DateTime takenUtc, int loadedCount, params State[] states)
     {
         return DocumentSnapshot.FromStates(states, loadedCount, takenUtc);
     }
 
-    private static State Doc(string key, string name, bool window, DateTime? lastWriteUtc = null, string? file = null)
+    private static State Doc(string key, string name, bool window, DateTime? lastWriteUtc = null, string? file = null, bool dirty = false)
     {
-        return State.ForTest(key, name, file ?? $@"C:\Work\{name}", window, lastWriteUtc ?? Before.AddDays(-1));
+        return State.ForTest(key, name, file ?? $@"C:\Work\{name}", window, lastWriteUtc ?? Before.AddDays(-1), dirty);
     }
 }

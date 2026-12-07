@@ -29,6 +29,9 @@ public sealed class InventorTools
     private static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ScriptWaitLimit = TimeSpan.FromSeconds(60);
 
+    /// <summary>How long a call waits for another call that is using Inventor before answering "busy".</summary>
+    private static readonly TimeSpan TurnWait = TimeSpan.FromSeconds(20);
+
     // While a script runs, Inventor's windows are checked this often; one that stays open this long ends the wait.
     private static readonly TimeSpan WindowPollInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan DialogGrace = TimeSpan.FromSeconds(2);
@@ -173,25 +176,35 @@ public sealed class InventorTools
     /// </summary>
     private async Task<CallToolResult> RunTrackedAsync(string description, Func<Inventor.Application, CallToolResult> work)
     {
-        var running = scriptMonitor.DescribeRunning();
-        if (running is not null)
+        if (!await scriptMonitor.WaitTurnAsync(TurnWait))
         {
-            return Error(BusyMessage(running));
+            return Error(BusyMessage(scriptMonitor.DescribeRunning() ?? "another call"));
         }
 
-        var unreported = await TakeUnreportedResultAsync();
-
-        var task = RunAsync(() =>
+        Task<CallToolResult> task;
+        CallToolResult? unreported;
+        try
         {
-            var application = session.GetApplication();
-            scriptMonitor.InventorWindow = new IntPtr(application.MainFrameHWND);
-            return work(application);
-        });
+            unreported = await TakeUnreportedResultAsync();
+            task = RunOnStaAsync(() =>
+            {
+                var application = session.GetApplication();
+                scriptMonitor.InventorWindow = new IntPtr(application.MainFrameHWND);
+                return work(application);
+            });
+        }
+        catch
+        {
+            scriptMonitor.ReleaseTurn();
+            throw;
+        }
+
         scriptMonitor.Track(task, description);
 
         var windows = await WaitForScriptAsync(task, ScriptWaitLimit);
         if (!task.IsCompleted)
         {
+            scriptMonitor.Detach(task);
             return Text($"""
                 {StillRunningMessage(windows)}
                 It keeps running; call script_result to wait for its result, or script_cancel to stop a run_csharp script that
@@ -732,8 +745,8 @@ public sealed class InventorTools
     /// </summary>
     private async Task<CallToolResult?> TakeUnreportedResultAsync()
     {
-        var previous = scriptMonitor.Current();
-        if (previous is null || !previous.IsCompleted)
+        var previous = scriptMonitor.Unreported();
+        if (previous is null)
         {
             return null;
         }
@@ -742,15 +755,27 @@ public sealed class InventorTools
         return await previous;
     }
 
-    /// <summary>Runs the work on the STA thread and turns expected failures into error results.</summary>
+    /// <summary>Runs quick work on the STA thread once no other call uses Inventor, waiting its turn for a while.</summary>
     private async Task<CallToolResult> RunAsync(Func<CallToolResult> work)
     {
-        var running = scriptMonitor.DescribeRunning();
-        if (running is not null)
+        if (!await scriptMonitor.WaitTurnAsync(TurnWait))
         {
-            return Error(BusyMessage(running));
+            return Error(BusyMessage(scriptMonitor.DescribeRunning() ?? "another call"));
         }
 
+        try
+        {
+            return await RunOnStaAsync(work);
+        }
+        finally
+        {
+            scriptMonitor.ReleaseTurn();
+        }
+    }
+
+    /// <summary>Runs the work on the STA thread and turns expected failures into error results.</summary>
+    private async Task<CallToolResult> RunOnStaAsync(Func<CallToolResult> work)
+    {
         try
         {
             return await dispatcher.InvokeAsync(work);

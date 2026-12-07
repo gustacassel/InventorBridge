@@ -5,7 +5,8 @@
 ## Before the first change
 
 1. Call `inventor_status`. It gives the Inventor version, the workspace folder where new files go, the default templates and the open documents.
-2. Tell the user what you are going to build, with the main dimensions. They watch the same Inventor window.
+2. Before the first `run_csharp`, read `guide('api-pitfalls')`: most failed scripts in real use hit one of its points (enumerator types, casts, `ref` arguments, members that do not exist).
+3. Tell the user what you are going to build, with the main dimensions. They watch the same Inventor window.
 
 ## Build in small steps
 
