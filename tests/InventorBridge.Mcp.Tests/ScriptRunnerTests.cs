@@ -24,6 +24,12 @@ public sealed class ScriptRunnerTests
     }
 
     [Fact]
+    public void ScriptsCanNameTheTypeOfALateBoundComObject()
+    {
+        Assert.Empty(runner.GetCompilationErrors("return Microsoft.VisualBasic.Information.TypeName(App);"));
+    }
+
+    [Fact]
     public void EveryLoopGetsACancellationCheckOnItsOwnLine()
     {
         const string code =

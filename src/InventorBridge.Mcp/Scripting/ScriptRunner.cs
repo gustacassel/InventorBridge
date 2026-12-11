@@ -31,7 +31,8 @@ public sealed class ScriptRunner
 
     private readonly ScriptOptions options = ScriptOptions.Default
         .AddReferences(typeof(Application).Assembly, typeof(ScriptGlobals).Assembly,
-            typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly) // 'dynamic', for late-bound COM such as iLogic's automation
+            typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly, // 'dynamic', for late-bound COM such as iLogic's automation
+            typeof(Microsoft.VisualBasic.Information).Assembly) // Information.TypeName names a late-bound COM object's type
         .AddImports(Imports)
         .WithEmitDebugInformation(true);
 
