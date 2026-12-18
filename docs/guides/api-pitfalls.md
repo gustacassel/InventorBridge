@@ -23,6 +23,7 @@
 - `occurrence.Definition.Document` fails with `E_FAIL` on an occurrence that has no document: a virtual component (`Definition is VirtualComponentDefinition`) or a suppressed one (`occurrence.Suppressed`). Test those first when a loop reads every occurrence's document or iProperties.
 - `Parameter.Value` is a `double` only for numeric parameters: a text parameter gives a `string` and a true/false one a `bool`. Test `parameter.Value is double` before converting.
 - A feature's profile cannot be swapped: setting `CutDefinition.Profile` (and the like) fails with `E_NOTIMPL`. Delete the feature and create it again with the new profile.
+- `Face` has no `RangeBox`: use `face.Evaluator.RangeBox`. A corner round's radius comes from `definition.EdgeSetItem[i].Radius` as an `object`; it is a `Parameter`.
 - A constraint placed on one hole of a pattern points to that hole by its index. When the pattern gets fewer instances, the constraint moves to another hole or loses its reference: after changing a pattern's count, check the constraints on it and place them again on the hole found by position.
 - A weldment's welds are `WeldmentComponentDefinition.Welds`, which holds `WeldBeads` and `CosmeticWelds` and is indexed by `Item`; it has no `FilletWelds`.
 - `AllLeafOccurrences`, `AllReferencedOccurrences[document]`, `OccurrencePath` and `SubOccurrences` return a `ComponentOccurrencesEnumerator`, not `ComponentOccurrences`: a method that takes one does not take the other. Iterate with `foreach (ComponentOccurrence occurrence in ...)`.
@@ -52,6 +53,31 @@ var body = ((PartDocument)ActiveDocument).ComponentDefinition.SurfaceBodies[1];
 double[] point = [Mm(10), Mm(5), Mm(2)];
 ContainmentEnum where = body.get_IsPointInside(ref point, false);
 return where.ToString();
+```
+
+To take one loop out of a feature with several (a notch out of a cut or a sheet metal face), the feature's own profile does not change: `ProfilePath.Delete()` on it fails with `E_INVALIDARG`. Deleting the loop's lines in the sketch is enough for a cut, which recomputes with the loops left, but a face feature keeps the old loops and fails. What worked on a real part: move the end of part to just after the sketch, delete the feature keeping its sketch, build a new profile, delete the unwanted paths from it (on a new profile `Delete` works), create the feature again, then the features that depended on it (a corner round, for example), and move the end of part back.
+
+```csharp
+var definition = (SheetMetalComponentDefinition)((PartDocument)ActiveDocument).ComponentDefinition;
+var features = (SheetMetalFeatures)definition.Features;
+var sketch = (PlanarSketch)definition.Sketches["Sketch5"];
+((FaceFeature)definition.Features["Face2"]).Delete(true, true, true);
+sketch.SetEndOfPart(false);
+
+Profile profile = sketch.Profiles.AddForSolid();
+foreach (ProfilePath path in profile.Cast<ProfilePath>().ToList())
+{
+    // Keep the loops that are not the notch: here, the ones away from the middle.
+    var points = path.Cast<ProfileEntity>().Select(entity => entity.StartSketchPoint.Geometry).ToList();
+    if (points.All(point => Math.Abs(point.X) < Mm(25)))
+    {
+        path.Delete();
+    }
+}
+
+FaceFeature face = features.FaceFeatures.Add(features.FaceFeatures.CreateFaceFeatureDefinition(profile));
+definition.SetEndOfPartToTopOrBottom(false);
+return $"{face.Name}: {face.HealthStatus}, {profile.Count} loops";
 ```
 
 ## Assemblies: proxies
